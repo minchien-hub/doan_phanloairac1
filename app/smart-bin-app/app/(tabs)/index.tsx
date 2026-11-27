@@ -26,6 +26,10 @@ export default function HomeScreen() {
 
   const alertedStationsRef = useRef<Set<string>>(new Set());
 
+  // ===== TÌM KIẾM ĐIỂM TẬP KẾT =====
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
   // ===== MODAL THÊM ĐIỂM TẬP KẾT MỚI =====
   const [addLobbyModalVisible, setAddLobbyModalVisible] = useState(false);
   const [newLobbyName, setNewLobbyName] = useState('');
@@ -44,9 +48,21 @@ export default function HomeScreen() {
     return st.bins && Object.values(st.bins).some((b) => (b.fill_percent || 0) >= limit - 15 && (b.fill_percent || 0) > 0);
   });
 
-  // Sắp xếp danh sách điểm tập kết: Điểm có mức rác cao nhất tự động nổi lên đầu
+  // Lọc và sắp xếp danh sách điểm tập kết
   const filteredLobbies = useMemo(() => {
-    return [...lobbies].sort((a, b) => {
+    let list = lobbies;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = list.filter(
+        (st) =>
+          (st.name && st.name.toLowerCase().includes(q)) ||
+          (st.building && st.building.toLowerCase().includes(q)) ||
+          (st.location && st.location.toLowerCase().includes(q))
+      );
+    }
+
+    return [...list].sort((a, b) => {
       const maxA = a.bins
         ? Math.max(...Object.values(a.bins).map((x) => x.fill_percent || 0), 0)
         : 0;
@@ -55,7 +71,7 @@ export default function HomeScreen() {
         : 0;
       return maxB - maxA;
     });
-  }, [lobbies]);
+  }, [lobbies, searchQuery]);
 
   // Hiển thị thông báo popup khi có điểm tập kết vượt ngưỡng (nếu cài đặt bật)
   useEffect(() => {
@@ -220,25 +236,73 @@ export default function HomeScreen() {
         {/* ===== SECTION HEADER ROW ===== */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Các điểm tập kết</Text>
-          {/* Nút dấu cộng (+) thêm trạm rác mới thay thế cho chữ 'Đang đồng bộ' */}
+          {/* Nút tìm kiếm điểm tập kết */}
           <TouchableOpacity
-            style={styles.addStationHeaderBtn}
-            onPress={() => setAddLobbyModalVisible(true)}
+            style={[styles.searchHeaderBtn, isSearching && styles.searchHeaderBtnActive]}
+            onPress={() => {
+              if (isSearching) {
+                setSearchQuery('');
+                setIsSearching(false);
+              } else {
+                setIsSearching(true);
+              }
+            }}
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons name="add" size={20} color="#fff" />
+            <Ionicons name={isSearching ? 'close' : 'search'} size={18} color="#fff" />
           </TouchableOpacity>
         </View>
+
+        {/* Thanh tìm kiếm hiển thị khi bật chế độ tìm kiếm */}
+        {isSearching && (
+          <View style={styles.searchBarContainer}>
+            <Ionicons name="search-outline" size={18} color="#666" style={{ marginRight: 8 }} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Tìm theo tên điểm, tòa nhà, vị trí..."
+              placeholderTextColor="#888"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoFocus
+              returnKeyType="search"
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity
+                onPress={() => setSearchQuery('')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="close-circle" size={18} color="#999" />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
 
         {/* ===== DANH SÁCH ĐIỂM TẬP KẾT HOẶC TRẠNG THÁI TRỐNG ===== */}
         {filteredLobbies.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <Ionicons name="business-outline" size={40} color="#666" />
-            <Text style={styles.emptyTitle}>Chưa có điểm tập kết nào</Text>
-            <Text style={styles.emptySub}>
-              Bấm dấu (+) phía trên để thêm điểm tập kết mới vào hệ thống.
+            <Ionicons
+              name={searchQuery ? 'search-outline' : 'business-outline'}
+              size={40}
+              color="#666"
+            />
+            <Text style={styles.emptyTitle}>
+              {searchQuery ? 'Không tìm thấy điểm tập kết' : 'Chưa có điểm tập kết nào'}
             </Text>
+            <Text style={styles.emptySub}>
+              {searchQuery
+                ? `Không có kết quả nào phù hợp với từ khóa "${searchQuery}".`
+                : 'Hệ thống chưa có điểm tập kết nào.'}
+            </Text>
+            {searchQuery.length > 0 && (
+              <TouchableOpacity
+                style={styles.clearSearchBtn}
+                onPress={() => setSearchQuery('')}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.clearSearchBtnText}>Xóa bộ lọc tìm kiếm</Text>
+              </TouchableOpacity>
+            )}
           </View>
         ) : (
           filteredLobbies.map((st) => {
@@ -494,7 +558,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   sectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#1b5e20' },
-  addStationHeaderBtn: {
+  searchHeaderBtn: {
     width: 32,
     height: 32,
     borderRadius: 16,
@@ -506,6 +570,43 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 1 },
+  },
+  searchHeaderBtnActive: {
+    backgroundColor: '#37474f',
+  },
+  searchBarContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#dce5dd',
+    marginBottom: 12,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#222',
+    padding: 0,
+  },
+  clearSearchBtn: {
+    marginTop: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    backgroundColor: '#e8f5e9',
+    borderRadius: 8,
+  },
+  clearSearchBtnText: {
+    color: '#1b5e20',
+    fontSize: 13,
+    fontWeight: '600',
   },
 
   // Collection Point Cards
