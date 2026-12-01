@@ -11,8 +11,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WebView } from 'react-native-webview';
 import { onValue, ref } from 'firebase/database';
+import CameraStreamView from '../components/CameraStreamView';
 import { db } from '../config/firebaseConfig';
 import { Lobby, useSmartBin } from '../constants/ApartmentContext';
 
@@ -441,28 +441,19 @@ export default function MonitorScreen() {
           {isCameraExpanded && (
             <View style={styles.cameraContent}>
               <View style={styles.cameraBox}>
-                <View style={styles.cameraLiveBadge}>
-                  <View style={styles.liveDot} />
-                  <Text style={styles.liveText}>TRỰC TIẾP</Text>
-                </View>
-
-                {currentLobby.camera_url ? (
-                  <WebView
-                    source={{ uri: currentLobby.camera_url }}
-                    style={styles.webview}
-                    scalesPageToFit={true}
-                    scrollEnabled={false}
-                    androidLayerType={'hardware'}
-                  />
-                ) : (
-                  <View style={styles.noCameraView}>
-                    <Ionicons name="cloud-offline-outline" size={42} color="#888" />
-                    <Text style={styles.noCameraTitle}>Không thể kết nối camera</Text>
-                    <Text style={styles.noCameraSub}>Vui lòng kiểm tra lại kết nối mạng hoặc nguồn điện camera.</Text>
-                  </View>
-                )}
+                <CameraStreamView
+                  streamUrl={currentLobby.stream_url || currentLobby.camera_url}
+                  snapshotUrl={currentLobby.snapshot_url}
+                  localStreamUrl={currentLobby.local_stream_url}
+                  localSnapshotUrl={currentLobby.local_snapshot_url}
+                  connected={currentLobby.camera_connected}
+                />
               </View>
-              <Text style={styles.cameraFooterCaption}>Camera tại điểm tập kết</Text>
+              <Text style={styles.cameraFooterCaption}>
+                {currentLobby.stream_url || currentLobby.camera_url
+                  ? 'Camera đang cập nhật hình ảnh trực tiếp tại điểm tập kết'
+                  : 'Camera tại điểm tập kết chưa được kết nối'}
+              </Text>
             </View>
           )}
         </View>
@@ -866,32 +857,13 @@ const styles = StyleSheet.create({
   // Camera Accordion
   cameraContent: { paddingHorizontal: 12, paddingBottom: 10 },
   cameraBox: {
-    height: 190,
+    height: 210,
+    width: '100%',
     backgroundColor: '#121214',
     borderRadius: 12,
     overflow: 'hidden',
-    justifyContent: 'center',
-    alignItems: 'center',
     position: 'relative',
   },
-  cameraLiveBadge: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(211,47,47,0.3)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    zIndex: 10,
-  },
-  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#ff5252', marginRight: 4 },
-  liveText: { fontSize: 10, fontWeight: 'bold', color: '#ff5252' },
-  webview: { flex: 1, width: '100%', height: '100%', backgroundColor: 'transparent' },
-  noCameraView: { alignItems: 'center', padding: 20 },
-  noCameraTitle: { fontSize: 13, fontWeight: 'bold', color: '#fff', marginTop: 10 },
-  noCameraSub: { fontSize: 11, color: '#aaa', marginTop: 4, textAlign: 'center' },
   cameraFooterCaption: { fontSize: 11, color: '#888', textAlign: 'center', marginTop: 8 },
 
   // Door Accordion

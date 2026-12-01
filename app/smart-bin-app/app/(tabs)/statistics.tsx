@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WebView } from 'react-native-webview';
+import CameraStreamView from '../../components/CameraStreamView';
 import { useSmartBin } from '../../constants/ApartmentContext';
 
 type IoniconsName = ComponentProps<typeof Ionicons>['name'];
@@ -176,37 +176,19 @@ export default function StatisticsScreen() {
         </View>
 
         <View style={styles.cameraCard}>
-          <View style={styles.cameraHeader}>
-            <View style={styles.cameraLiveRow}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveText}>LIVE</Text>
-            </View>
-          </View>
-
           <View style={styles.cameraBox}>
-            {currentLobby.camera_url ? (
-              <WebView
-                source={{ uri: currentLobby.camera_url }}
-                style={styles.webview}
-                scalesPageToFit={true}
-                scrollEnabled={false}
-                androidLayerType={'hardware'}
-              />
-            ) : (
-              <View style={styles.loadingCam}>
-                <Ionicons name="videocam-outline" size={38} color="#777" />
-                <Text style={styles.loadingText}>
-                  {currentLobby.isHardwareSync
-                    ? 'Đang chờ Raspberry Pi đồng bộ stream URL...'
-                    : 'Chưa cấu hình camera cho trạm này'}
-                </Text>
-              </View>
-            )}
+            <CameraStreamView
+              streamUrl={currentLobby.stream_url || currentLobby.camera_url}
+              snapshotUrl={currentLobby.snapshot_url}
+              localStreamUrl={currentLobby.local_stream_url}
+              localSnapshotUrl={currentLobby.local_snapshot_url}
+              connected={currentLobby.camera_connected}
+            />
           </View>
           <Text style={styles.cameraSubText}>
-            {currentLobby.camera_url
-              ? `Đang phát luồng: ${currentLobby.camera_url}`
-              : 'Trạng thái: Sẵn sàng kết nối qua giao thức RTSP/HTTP'}
+            {currentLobby.stream_url || currentLobby.camera_url
+              ? 'Camera đang phát trực tiếp tại điểm tập kết'
+              : 'Chưa kết nối camera tại trạm này'}
           </Text>
         </View>
 
@@ -457,39 +439,13 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     elevation: 3,
   },
-  cameraHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  cameraLiveRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(211,47,47,0.2)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    gap: 5,
-  },
-  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#d32f2f' },
-  liveText: { fontSize: 10, fontWeight: 'bold', color: '#ef5350' },
-  cameraLabel: { fontSize: 11, color: '#aaa' },
   cameraBox: {
     height: 200,
+    width: '100%',
     borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: '#0d0d1a',
   },
-  webview: { flex: 1, backgroundColor: 'transparent' },
-  loadingCam: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-    gap: 8,
-  },
-  loadingText: { fontSize: 11, color: '#888', textAlign: 'center' },
   cameraSubText: { fontSize: 10, color: '#888', textAlign: 'center', marginTop: 8 },
 
   // Card

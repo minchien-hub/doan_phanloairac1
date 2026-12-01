@@ -26,6 +26,13 @@ export interface Lobby {
   status: 'ONLINE' | 'OFFLINE' | 'MAINTENANCE';
   isHardwareSync?: boolean;
   camera_url?: string;
+  stream_url?: string;
+  snapshot_url?: string;
+  local_stream_url?: string;
+  local_snapshot_url?: string;
+  public_url?: string;
+  camera_connected?: boolean;
+  camera_updated_at?: string;
   is_door_open?: boolean;
   lastCleaned?: string;
   wifi_ssid?: string;
@@ -170,6 +177,67 @@ export function SmartBinProvider({ children }: { children: React.ReactNode }) {
   // 3. Lắng nghe dữ liệu phần cứng thật (Raspberry Pi / ESP32) từ smart_bin
   const lastHardwarePingRef = useRef<number>(0);
   const hardwareUpdatesCountRef = useRef<number>(0);
+  const latestCameraRef = useRef<{
+    camera_url: string;
+    stream_url: string;
+    snapshot_url: string;
+    local_stream_url: string;
+    local_snapshot_url: string;
+    public_url: string;
+    camera_connected?: boolean;
+    camera_updated_at: string;
+  } | null>(null);
+
+  const resolveCameraFields = (data: any) => {
+    if (!data || typeof data !== 'object') {
+      return {
+        camera_url: '',
+        stream_url: '',
+        snapshot_url: '',
+        local_stream_url: '',
+        local_snapshot_url: '',
+        public_url: '',
+        camera_connected: undefined,
+        camera_updated_at: '',
+      };
+    }
+
+    const basePublic = data.public_url ? String(data.public_url).replace(/\/+$/, '') : '';
+    const streamUrl = String(
+      data.stream_url ||
+        (basePublic ? `${basePublic}/video_feed` : '') ||
+        data.camera_url ||
+        data.local_stream_url ||
+        ''
+    ).trim();
+
+    const snapshotUrl = String(
+      data.snapshot_url ||
+        (basePublic ? `${basePublic}/snapshot` : '') ||
+        data.local_snapshot_url ||
+        ''
+    ).trim();
+
+    const primaryUrl = String(streamUrl || data.camera_url || basePublic || '').trim();
+
+    return {
+      camera_url: primaryUrl,
+      stream_url: streamUrl || primaryUrl,
+      snapshot_url: snapshotUrl,
+      local_stream_url: String(data.local_stream_url || '').trim(),
+      local_snapshot_url: String(data.local_snapshot_url || '').trim(),
+      public_url: basePublic,
+      camera_connected:
+        data.connected !== undefined
+          ? Boolean(data.connected)
+          : data.camera_connected !== undefined
+            ? Boolean(data.camera_connected)
+            : undefined,
+      camera_updated_at: String(
+        data.updated_at || data.local_updated_at || data.camera_updated_at || ''
+      ),
+    };
+  };
 
   useEffect(() => {
     const binsRef = ref(db, 'smart_bin/bins');
@@ -266,19 +334,29 @@ export function SmartBinProvider({ children }: { children: React.ReactNode }) {
     const unsubCamera = onValue(cameraRef, (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.val();
-        if (data.stream_url) {
-          setLobbies((prev) =>
-            prev.map((lb) => {
-              if (lb.isHardwareSync) {
-                return {
-                  ...lb,
-                  camera_url: data.stream_url,
-                };
-              }
-              return lb;
-            })
-          );
-        }
+        const resolved = resolveCameraFields(data);
+        latestCameraRef.current = resolved;
+
+        setLobbies((prev) =>
+          prev.map((lb) => {
+            if (lb.isHardwareSync || lb.id === 'lobby_a') {
+              return {
+                ...lb,
+                camera_url: resolved.camera_url || lb.camera_url || '',
+                stream_url: resolved.stream_url || lb.stream_url || '',
+                snapshot_url: resolved.snapshot_url || lb.snapshot_url || '',
+                local_stream_url: resolved.local_stream_url || lb.local_stream_url || '',
+                local_snapshot_url: resolved.local_snapshot_url || lb.local_snapshot_url || '',
+                public_url: resolved.public_url || lb.public_url || '',
+                camera_connected: resolved.camera_connected,
+                camera_updated_at: resolved.camera_updated_at || lb.camera_updated_at || '',
+              };
+            }
+            return lb;
+          })
+        );
+      } else {
+        latestCameraRef.current = null;
       }
     });
 
@@ -369,13 +447,29 @@ export function SmartBinProvider({ children }: { children: React.ReactNode }) {
 
         setLobbies((prev) => {
           return firebaseList.map((st) => {
-            if (st.isHardwareSync) {
-              const prevHw = prev.find((p) => p.isHardwareSync);
+            const stCam = resolveCameraFields(st);
+            if (st.isHardwareSync || st.id === 'lobby_a') {
+              const prevHw =
+                prev.find((p) => p.id === st.id) || prev.find((p) => p.isHardwareSync);
+              const hwCam = latestCameraRef.current;
               const isHwOnline = prevHw?.status === 'ONLINE' && st.status === 'ONLINE';
+              const mergedCameraUrl =
+                hwCam?.camera_url || stCam.camera_url || prevHw?.camera_url || '';
+
               return {
                 ...st,
                 status: isHwOnline ? 'ONLINE' : 'OFFLINE',
-                camera_url: prevHw?.camera_url || st.camera_url,
+                camera_url: mergedCameraUrl,
+                stream_url: hwCam?.stream_url || stCam.stream_url || mergedCameraUrl,
+                snapshot_url: hwCam?.snapshot_url || stCam.snapshot_url || '',
+                local_stream_url: hwCam?.local_stream_url || stCam.local_stream_url || '',
+                local_snapshot_url: hwCam?.local_snapshot_url || stCam.local_snapshot_url || '',
+                public_url: hwCam?.public_url || stCam.public_url || '',
+                camera_connected:
+                  hwCam?.camera_connected !== undefined
+                    ? hwCam.camera_connected
+                    : stCam.camera_connected,
+                camera_updated_at: hwCam?.camera_updated_at || stCam.camera_updated_at || '',
                 is_door_open:
                   prevHw?.is_door_open !== undefined ? prevHw.is_door_open : st.is_door_open,
                 bins: prevHw?.bins || st.bins,
@@ -383,6 +477,7 @@ export function SmartBinProvider({ children }: { children: React.ReactNode }) {
             }
             return {
               ...st,
+              ...stCam,
               status: st.status === 'ONLINE' ? 'ONLINE' : 'OFFLINE',
             };
           });
