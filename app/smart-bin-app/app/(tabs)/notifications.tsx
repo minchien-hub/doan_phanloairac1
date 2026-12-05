@@ -1,11 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 // Import Firebase Realtime Database
-import { onValue, ref } from 'firebase/database';
+import { onValue, ref, remove } from 'firebase/database';
 import { db } from '../../config/firebaseConfig';
 import { useSmartBin } from '../../constants/ApartmentContext';
 
@@ -64,19 +64,11 @@ export default function NotificationsScreen() {
     });
   };
 
-  // Lọc thông báo theo ngày, chỉ hiển thị thông báo rác đầy để đến thu gom
+  // Lọc thông báo theo ngày và theo từng trạm sảnh
   const filteredNotifications = useMemo(() => {
     return notifications.filter((item) => {
       const matchDate = !item.date || item.date === selectedDate;
       if (!matchDate) return false;
-
-      // Chỉ giữ lại thông báo rác đầy để đến thu gom, loại bỏ các bản ghi báo đã thu gom/làm sạch/reset
-      const isCollectionOrReset =
-        item.title?.toLowerCase().includes('đã thu gom') ||
-        item.desc?.toLowerCase().includes('đã làm sạch') ||
-        item.title?.toLowerCase().includes('đã dọn') ||
-        item.title?.toLowerCase().includes('reset');
-      if (isCollectionOrReset) return false;
 
       if (selectedLobbyFilter === 'ALL') return true;
 
@@ -100,12 +92,45 @@ export default function NotificationsScreen() {
     });
   }, [notifications, selectedDate, selectedLobbyFilter, lobbies]);
 
+  const confirmDeleteNotification = (item: { id: string }) => {
+    Alert.alert('Xóa thông báo?', 'Thông báo này sẽ bị xóa khỏi danh sách.', [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa',
+        style: 'destructive',
+        onPress: () => {
+          void remove(ref(db, `smart_bin/notifications/${item.id}`))
+            .catch(() => Alert.alert('Không thể xóa', 'Vui lòng thử lại.'));
+        },
+      },
+    ]);
+  };
+
+  const confirmDeleteFilteredNotifications = () => {
+    if (!filteredNotifications.length) return;
+    Alert.alert(
+      'Xóa các thông báo đang xem?',
+      `Xóa ${filteredNotifications.length} thông báo của bộ lọc hiện tại?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xóa tất cả',
+          style: 'destructive',
+          onPress: () => {
+            void Promise.all(filteredNotifications.map((item) => remove(ref(db, `smart_bin/notifications/${item.id}`))))
+              .catch(() => Alert.alert('Không thể xóa', 'Một số thông báo chưa được xóa. Vui lòng thử lại.'));
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* ===== HEADER ===== */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.headerTitle}>Thông Báo Cần Thu Gom</Text>
+          <Text style={styles.headerTitle}>Lịch Sử & Thông Báo</Text>
         </View>
         <View style={styles.headerBadge}>
           <Text style={styles.headerBadgeText}>{filteredNotifications.length}</Text>
@@ -181,6 +206,16 @@ export default function NotificationsScreen() {
           })}
         </ScrollView>
 
+        {filteredNotifications.length > 0 && (
+          <View style={styles.manageNotificationsRow}>
+            <Text style={styles.manageNotificationsCount}>{filteredNotifications.length} thông báo</Text>
+            <TouchableOpacity accessibilityRole="button" onPress={confirmDeleteFilteredNotifications} style={styles.clearNotificationsButton}>
+              <Ionicons name="trash-outline" size={14} color="#b42318" />
+              <Text style={styles.clearNotificationsText}>Xóa danh sách đang lọc</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* ===== NOTIFICATIONS LIST ===== */}
         {filteredNotifications.length > 0 ? (
           filteredNotifications.map((item) => {
@@ -202,19 +237,20 @@ export default function NotificationsScreen() {
                   </View>
                   <Text style={styles.notifDesc}>{item.desc}</Text>
                 </View>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Xóa thông báo" onPress={() => confirmDeleteNotification(item)} style={styles.deleteNotificationButton}>
+                  <Ionicons name="trash-outline" size={17} color="#9aa09a" />
+                </TouchableOpacity>
               </View>
             );
           })
         ) : (
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconCircle}>
-              <Ionicons name="checkmark-circle-outline" size={38} color="#2e7d32" />
+              <Ionicons name="notifications-off-outline" size={38} color="#aaa" />
             </View>
-            <Text style={styles.emptyTitle}>Không có cảnh báo rác đầy</Text>
+            <Text style={styles.emptyTitle}>Không có thông báo nào</Text>
             <Text style={styles.emptyText}>
-              {selectedLobbyFilter === 'ALL'
-                ? `Tất cả các trạm sảnh trong ngày ${formatDateVN(selectedDate)} đều đang trong ngưỡng an toàn, chưa cần thu gom.`
-                : `Trạm sảnh này trong ngày ${formatDateVN(selectedDate)} đang trong ngưỡng an toàn, chưa cần thu gom.`}
+              Các trạm sảnh trong ngày {selectedDate} đều hoạt động ổn định.
             </Text>
           </View>
         )}
@@ -344,6 +380,10 @@ const styles = StyleSheet.create({
   filterChipTextActive: { color: '#fff', fontWeight: 'bold' },
 
   // Notification Cards
+  manageNotificationsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2, marginBottom: 10, paddingHorizontal: 2 },
+  manageNotificationsCount: { color: '#747b75', fontSize: 11, fontWeight: '600' },
+  clearNotificationsButton: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#fff1f0', paddingHorizontal: 9, paddingVertical: 7, borderRadius: 9 },
+  clearNotificationsText: { color: '#b42318', fontSize: 10, fontWeight: '700' },
   notificationCard: {
     flexDirection: 'row',
     backgroundColor: '#fff',
@@ -363,6 +403,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   contentColumn: { flex: 1 },
+  deleteNotificationButton: { padding: 8, marginLeft: 2 },
   rowBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',

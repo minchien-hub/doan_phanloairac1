@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
-import { ComponentProps, useEffect, useState } from 'react';
+import { ComponentProps } from 'react';
 import {
   Alert,
   ScrollView,
@@ -11,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import CameraStreamView from '../../components/CameraStreamView';
+import { WebView } from 'react-native-webview';
 import { useSmartBin } from '../../constants/ApartmentContext';
 
 type IoniconsName = ComponentProps<typeof Ionicons>['name'];
@@ -30,7 +29,6 @@ const BIN_META: Record<string, BinMetaItem> = {
 };
 
 export default function StatisticsScreen() {
-  const params = useLocalSearchParams<{ lobbyId?: string }>();
   const {
     lobbies,
     selectedLobbyId,
@@ -40,37 +38,15 @@ export default function StatisticsScreen() {
     thresholdLimit,
   } = useSmartBin();
 
-  const [activeLobbyId, setActiveLobbyId] = useState<string>(
-    params.lobbyId || selectedLobbyId || 'lobby_a'
-  );
-
-  useEffect(() => {
-    if (params.lobbyId) {
-      setActiveLobbyId(params.lobbyId);
-      setSelectedLobbyId(params.lobbyId);
-    }
-  }, [params.lobbyId]);
-
-  const handleSelectLobby = (lobbyId: string) => {
-    setActiveLobbyId(lobbyId);
-    setSelectedLobbyId(lobbyId);
-  };
-
-  const currentLobby =
-    lobbies.find((l) => l.id === activeLobbyId) ||
-    lobbies.find((l) => l.id === selectedLobbyId) ||
-    selectedLobby ||
-    lobbies[0];
-
   const handleToggleDoor = async (value: boolean) => {
     try {
-      await toggleDoor(currentLobby.id, value);
+      await toggleDoor(selectedLobby.id, value);
     } catch (err: any) {
       Alert.alert('Lỗi', 'Không thể gửi lệnh điều khiển servo: ' + err.message);
     }
   };
 
-  const binEntries = Object.entries(currentLobby.bins || {}).map(([key, data]) => {
+  const binEntries = Object.entries(selectedLobby.bins || {}).map(([key, data]) => {
     const meta = BIN_META[key] || {
       name: key,
       color: '#4caf50',
@@ -87,18 +63,8 @@ export default function StatisticsScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* ===== HEADER ===== */}
       <View style={styles.header}>
-        <View style={styles.headerLeftRow}>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.backBtn}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <Ionicons name="arrow-back" size={22} color="#fff" />
-          </TouchableOpacity>
-          <View>
-            <Text style={styles.headerTitle}>Giám Sát Trạm Rác</Text>
-            <Text style={styles.headerSubtitle}>{currentLobby.name}</Text>
-          </View>
+        <View>
+          <Text style={styles.headerTitle}>Giám Sát Trạm IoT</Text>
         </View>
         <View style={styles.headerIconBox}>
           <Ionicons name="hardware-chip-outline" size={22} color="#fff" />
@@ -115,13 +81,12 @@ export default function StatisticsScreen() {
             contentContainerStyle={styles.selectorScroll}
           >
             {lobbies.map((st) => {
-              const isSelected = st.id === currentLobby.id;
+              const isSelected = st.id === selectedLobbyId;
               return (
                 <TouchableOpacity
                   key={st.id}
                   style={[styles.lobbyChip, isSelected && styles.lobbyChipActive]}
-                  onPress={() => handleSelectLobby(st.id)}
-                  activeOpacity={0.7}
+                  onPress={() => setSelectedLobbyId(st.id)}
                 >
                   <Ionicons
                     name="business-outline"
@@ -141,21 +106,21 @@ export default function StatisticsScreen() {
         {/* ===== LOBBY INFO SUMMARY CARD ===== */}
         <View style={styles.lobbyInfoCard}>
           <View style={styles.lobbyInfoLeft}>
-            <Text style={styles.lobbyInfoName}>{currentLobby.name}</Text>
+            <Text style={styles.lobbyInfoName}>{selectedLobby.name}</Text>
             <Text style={styles.lobbyInfoLoc}>
-              <Ionicons name="location-outline" size={12} color="#666" /> {currentLobby.location} (
-              {currentLobby.building})
+              <Ionicons name="location-outline" size={12} color="#666" /> {selectedLobby.location} (
+              {selectedLobby.building})
             </Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={styles.thresholdBadge}>
               <Ionicons name="speedometer-outline" size={11} color="#e65100" />
               <Text style={styles.thresholdBadgeText}>
-                Ngưỡng: {currentLobby.threshold !== undefined ? currentLobby.threshold : thresholdLimit}%
+                Ngưỡng: {selectedLobby.threshold !== undefined ? selectedLobby.threshold : thresholdLimit}%
               </Text>
             </View>
 
-            {currentLobby.status === 'ONLINE' ? (
+            {selectedLobby.status === 'ONLINE' ? (
               <View style={styles.lobbyStatusTagOn}>
                 <View style={styles.dotOn} />
                 <Text style={styles.lobbyStatusTextOn}>ON</Text>
@@ -176,19 +141,37 @@ export default function StatisticsScreen() {
         </View>
 
         <View style={styles.cameraCard}>
+          <View style={styles.cameraHeader}>
+            <View style={styles.cameraLiveRow}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveText}>LIVE</Text>
+            </View>
+          </View>
+
           <View style={styles.cameraBox}>
-            <CameraStreamView
-              streamUrl={currentLobby.stream_url || currentLobby.camera_url}
-              snapshotUrl={currentLobby.snapshot_url}
-              localStreamUrl={currentLobby.local_stream_url}
-              localSnapshotUrl={currentLobby.local_snapshot_url}
-              connected={currentLobby.camera_connected}
-            />
+            {selectedLobby.camera_url ? (
+              <WebView
+                source={{ uri: selectedLobby.camera_url }}
+                style={styles.webview}
+                scalesPageToFit={true}
+                scrollEnabled={false}
+                androidLayerType={'hardware'}
+              />
+            ) : (
+              <View style={styles.loadingCam}>
+                <Ionicons name="videocam-outline" size={38} color="#777" />
+                <Text style={styles.loadingText}>
+                  {selectedLobby.isHardwareSync
+                    ? 'Đang chờ Raspberry Pi đồng bộ stream URL...'
+                    : 'Chưa cấu hình camera cho trạm này'}
+                </Text>
+              </View>
+            )}
           </View>
           <Text style={styles.cameraSubText}>
-            {currentLobby.stream_url || currentLobby.camera_url
-              ? 'Camera đang phát trực tiếp tại điểm tập kết'
-              : 'Chưa kết nối camera tại trạm này'}
+            {selectedLobby.camera_url
+              ? `Đang phát luồng: ${selectedLobby.camera_url}`
+              : 'Trạng thái: Sẵn sàng kết nối qua giao thức RTSP/HTTP'}
           </Text>
         </View>
 
@@ -203,43 +186,43 @@ export default function StatisticsScreen() {
               <View
                 style={[
                   styles.servoIconBox,
-                  { backgroundColor: currentLobby.is_door_open ? '#e8f5e9' : '#e3f2fd' },
+                  { backgroundColor: selectedLobby.is_door_open ? '#e8f5e9' : '#e3f2fd' },
                 ]}
               >
                 <Ionicons
-                  name={currentLobby.is_door_open ? 'lock-open-outline' : 'lock-closed-outline'}
+                  name={selectedLobby.is_door_open ? 'lock-open-outline' : 'lock-closed-outline'}
                   size={22}
-                  color={currentLobby.is_door_open ? '#1b5e20' : '#0288d1'}
+                  color={selectedLobby.is_door_open ? '#1b5e20' : '#0288d1'}
                 />
               </View>
               <View>
-                <Text style={styles.servoTitle}>Cửa Thả Rác Sảnh ({currentLobby.building})</Text>
+                <Text style={styles.servoTitle}>Cửa Thả Rác Sảnh ({selectedLobby.building})</Text>
                 <View
                   style={[
                     styles.servoStatusBadge,
-                    { backgroundColor: currentLobby.is_door_open ? '#e8f5e9' : '#fff3e0' },
+                    { backgroundColor: selectedLobby.is_door_open ? '#e8f5e9' : '#fff3e0' },
                   ]}
                 >
                   <View
                     style={[
                       styles.servoStatusDot,
-                      { backgroundColor: currentLobby.is_door_open ? '#1b5e20' : '#f57c00' },
+                      { backgroundColor: selectedLobby.is_door_open ? '#1b5e20' : '#f57c00' },
                     ]}
                   />
                   <Text
                     style={[
                       styles.servoStatusText,
-                      { color: currentLobby.is_door_open ? '#1b5e20' : '#f57c00' },
+                      { color: selectedLobby.is_door_open ? '#1b5e20' : '#f57c00' },
                     ]}
                   >
-                    {currentLobby.is_door_open ? 'Cửa Đang Mở' : 'Cửa Đang Đóng'}
+                    {selectedLobby.is_door_open ? 'Cửa Đang Mở' : 'Cửa Đang Đóng'}
                   </Text>
                 </View>
               </View>
             </View>
 
             <Switch
-              value={!!currentLobby.is_door_open}
+              value={!!selectedLobby.is_door_open}
               onValueChange={handleToggleDoor}
               trackColor={{ false: '#ccc', true: '#81c784' }}
               thumbColor={selectedLobby.is_door_open ? '#1b5e20' : '#f4f3f4'}
@@ -254,7 +237,6 @@ export default function StatisticsScreen() {
 
         <View style={styles.card}>
           {binEntries.map((sensor, idx) => {
-            const dist = Math.round(Number(sensor.distance_cm) || 0);
             return (
               <View
                 key={sensor.key}
@@ -293,7 +275,7 @@ export default function StatisticsScreen() {
                     <View style={styles.sensorMetric}>
                       <Ionicons name="resize-outline" size={13} color="#666" />
                       <Text style={styles.sensorMetricText}>
-                        Khoảng cách: {dist > 0 ? `${dist} cm` : '0 cm'}
+                        Khoảng cách: {Math.round(Number(sensor.distance_cm) || 0)} cm
                       </Text>
                     </View>
                   </View>
@@ -321,15 +303,6 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 18, fontWeight: 'bold', color: '#fff' },
   headerSubtitle: { fontSize: 11, color: '#c8e6c9', marginTop: 2 },
-  headerLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   headerIconBox: {
     width: 36,
     height: 36,
@@ -439,13 +412,39 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     elevation: 3,
   },
+  cameraHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  cameraLiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(211,47,47,0.2)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    gap: 5,
+  },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#d32f2f' },
+  liveText: { fontSize: 10, fontWeight: 'bold', color: '#ef5350' },
+  cameraLabel: { fontSize: 11, color: '#aaa' },
   cameraBox: {
     height: 200,
-    width: '100%',
     borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: '#0d0d1a',
   },
+  webview: { flex: 1, backgroundColor: 'transparent' },
+  loadingCam: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+    gap: 8,
+  },
+  loadingText: { fontSize: 11, color: '#888', textAlign: 'center' },
   cameraSubText: { fontSize: 10, color: '#888', textAlign: 'center', marginTop: 8 },
 
   // Card

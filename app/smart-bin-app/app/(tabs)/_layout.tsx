@@ -67,7 +67,7 @@ export default function TabLayout() {
         }}
       />
 
-      {/* Tab 2: Giám sát IoT (Đã gộp vào Bảng Điều Khiển khi bấm vào từng thẻ trạm) */}
+      {/* Giữ route cũ nhưng bỏ mục giám sát IoT khỏi thanh điều hướng. */}
       <Tabs.Screen
         name="statistics"
         options={{
